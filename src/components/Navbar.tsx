@@ -45,7 +45,7 @@ export default function Navbar() {
             {user ? (
               <>
                 <Link href="/profile" className="text-sm font-medium hover:text-blue-600">
-                  내 프로필
+                  내 신청 내역
                 </Link>
                 <Button variant="outline" size="sm" onClick={handleSignOut}>
                   로그아웃
