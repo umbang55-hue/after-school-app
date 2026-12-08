@@ -15,6 +15,8 @@ export default function HomePage() {
   const [cancelDeadline, setCancelDeadline] = useState<string | null>(null)
   const [isAdmin, setIsAdmin] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  // 내가 신청한 강좌: { 강좌id: { status, waiting_no } }
+  const [mine, setMine] = useState<Record<string, { id: string; status: string; waiting_no: number | null }>>({})
   
   // 신청 폼 상태
   const [formData, setFormData] = useState({
@@ -40,6 +42,20 @@ export default function HomePage() {
   // 신청 시작 전인지 (관리자는 시험용으로 언제든 신청 가능)
   const beforeStart = !!enrollStart && now < new Date(enrollStart).getTime() && !isAdmin
 
+  // 학생이 스스로 취소할 수 있는 기간인지 (관리자는 언제든 가능)
+  const canCancel = !cancelDeadline || now <= new Date(cancelDeadline).getTime() || isAdmin
+
+  // 카드에서 바로 취소
+  const handleCancel = async (course: any) => {
+    const my = mine[course.id]
+    if (!my) return
+    if (!confirm(`[${course.title}] 신청을 취소할까요?\n취소하면 자리가 다음 대기자에게 넘어가며 되돌릴 수 없습니다.`)) return
+    const { data, error }: any = await supabase.rpc('cancel_enrollment', { p_enrollment_id: my.id })
+    if (error) alert('취소 중 오류: ' + error.message)
+    else alert(data.message)
+    fetchCourses()
+  }
+
   const formatKoreanTime = (iso: string) => {
     const d = new Date(iso)
     const days = ['일', '월', '화', '수', '목', '금', '토']
@@ -64,6 +80,13 @@ export default function HomePage() {
     if (user) {
       const { data: me } = await supabase.from('profiles').select('role').eq('id', user.id).single()
       setIsAdmin(me?.role === 'admin')
+
+      const { data: myList } = await supabase.rpc('my_enrollments')
+      const map: Record<string, { id: string; status: string; waiting_no: number | null }> = {}
+      ;(myList || []).forEach((m: any) => { map[m.course_id] = { id: m.id, status: m.status, waiting_no: m.waiting_no } })
+      setMine(map)
+    } else {
+      setMine({})
     }
 
     const { data, error } = await supabase
@@ -160,7 +183,10 @@ export default function HomePage() {
       alert('신청 오류: ' + error.message)
     } else {
       if (data.success) {
-        alert(data.message)
+        const cancelGuide = cancelDeadline
+          ? `\n\n※ 취소는 ${formatKoreanTime(cancelDeadline)}까지 강좌 카드의 [취소하기] 버튼이나 위쪽 [내 신청 내역]에서 할 수 있어요.`
+          : '\n\n※ 취소는 강좌 카드의 [취소하기] 버튼이나 위쪽 [내 신청 내역]에서 할 수 있어요.'
+        alert(data.message + cancelGuide)
         setShowModal(false)
         fetchCourses()
       } else {
@@ -252,7 +278,34 @@ export default function HomePage() {
                   </span>
                 </span>
               </div>
-              {beforeStart ? (
+              {mine[course.id] ? (
+                <div className="flex items-center gap-2">
+                  <div
+                    className={`px-4 py-3 rounded-2xl font-black text-sm whitespace-nowrap ${
+                      mine[course.id].status === 'approved'
+                        ? 'bg-green-600 text-white'
+                        : 'bg-orange-100 text-orange-700'
+                    }`}
+                  >
+                    {mine[course.id].status === 'approved'
+                      ? '신청 완료 ✓'
+                      : `대기 ${mine[course.id].waiting_no}번`}
+                  </div>
+                  {canCancel ? (
+                    <Button
+                      variant="outline"
+                      onClick={() => handleCancel(course)}
+                      className="px-3 py-3 h-auto rounded-2xl font-bold text-sm text-red-600 border-red-200 hover:bg-red-50 whitespace-nowrap"
+                    >
+                      취소하기
+                    </Button>
+                  ) : (
+                    <span className="text-[0.65rem] text-gray-400 font-medium leading-tight text-center">
+                      취소는<br />구글챗 문의
+                    </span>
+                  )}
+                </div>
+              ) : beforeStart ? (
                 <Button
                   disabled
                   className="px-5 py-6 rounded-2xl font-black text-sm bg-gray-100 text-gray-400 cursor-not-allowed shadow-none"
@@ -288,7 +341,7 @@ export default function HomePage() {
           <li className="flex gap-2"><span>✔️</span><span>반드시 부모님과 상의 후 신청하세요!</span></li>
           <li className="flex gap-2"><span>✔️</span><span>방과후 수업 기간 중 다른 일정(학원, 가족 여행 등)이 있는지 꼭 확인 후 신청하세요!</span></li>
           <li className="flex gap-2"><span>✔️</span><span>기타 방과후학교 신청과 관련한 문의 사항은 엄인우 선생님에게 문의하세요~</span></li>
-          <li className="flex gap-2"><span>✔️</span><span>신청 취소는 {cancelDeadline ? `${formatKoreanTime(cancelDeadline)}까지 ` : '신청 기간 동안 '}위쪽 [내 신청 내역]에서 할 수 있어요.</span></li>
+          <li className="flex gap-2"><span>✔️</span><span>신청 취소는 {cancelDeadline ? `${formatKoreanTime(cancelDeadline)}까지 ` : '신청 기간 동안 '}강좌 카드의 [취소하기] 버튼이나 위쪽 [내 신청 내역]에서 할 수 있어요.</span></li>
           <li className="flex gap-2"><span>✔️</span><span>신청 기간 이후에 취소를 원하는 경우 엄인우 선생님에게 구글챗으로 문의하세요.</span></li>
         </ul>
       </div>
