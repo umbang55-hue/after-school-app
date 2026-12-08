@@ -11,6 +11,10 @@ export default function HomePage() {
   const [error, setError] = useState<any>(null)
   const [showModal, setShowModal] = useState(false)
   const [selectedCourse, setSelectedCourse] = useState<any>(null)
+  const [enrollStart, setEnrollStart] = useState<string | null>(null)
+  const [cancelDeadline, setCancelDeadline] = useState<string | null>(null)
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
   
   // 신청 폼 상태
   const [formData, setFormData] = useState({
@@ -28,10 +32,40 @@ export default function HomePage() {
 
   useEffect(() => {
     fetchCourses()
+    // 시작 시각이 되면 새로고침하지 않아도 버튼이 열리도록 5초마다 시간 갱신
+    const timer = setInterval(() => setNow(Date.now()), 5000)
+    return () => clearInterval(timer)
   }, [])
+
+  // 신청 시작 전인지 (관리자는 시험용으로 언제든 신청 가능)
+  const beforeStart = !!enrollStart && now < new Date(enrollStart).getTime() && !isAdmin
+
+  const formatKoreanTime = (iso: string) => {
+    const d = new Date(iso)
+    const days = ['일', '월', '화', '수', '목', '금', '토']
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = String(d.getMinutes()).padStart(2, '0')
+    return `${d.getMonth() + 1}월 ${d.getDate()}일(${days[d.getDay()]}) ${hh}:${mm}`
+  }
 
   const fetchCourses = async () => {
     setLoading(true)
+
+    // 신청 기간 설정과 관리자 여부 불러오기
+    const { data: settings } = await supabase
+      .from('app_settings')
+      .select('enroll_start, cancel_deadline')
+      .eq('id', 1)
+      .single()
+    setEnrollStart(settings?.enroll_start ?? null)
+    setCancelDeadline(settings?.cancel_deadline ?? null)
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (user) {
+      const { data: me } = await supabase.from('profiles').select('role').eq('id', user.id).single()
+      setIsAdmin(me?.role === 'admin')
+    }
+
     const { data, error } = await supabase
       .from('courses')
       .select('*')
@@ -146,6 +180,20 @@ export default function HomePage() {
       <header className="mb-12 text-center pt-8">
         <h1 className="text-5xl font-black text-gray-900 mb-4 tracking-tight">🏫 제4기 방과후학교 수강 신청</h1>
         <p className="text-gray-500 text-xl font-medium">원하는 강좌를 선택하여 선착순으로 신청하세요!</p>
+        {enrollStart && (
+          <div className={`inline-flex flex-col items-center gap-1 mt-6 px-6 py-3 rounded-2xl font-bold ${
+            beforeStart ? 'bg-blue-50 text-blue-700 border-2 border-blue-200' : 'bg-green-50 text-green-700 border-2 border-green-200'
+          }`}>
+            <span className="text-lg">
+              {beforeStart
+                ? `⏰ ${formatKoreanTime(enrollStart)}부터 신청할 수 있어요`
+                : `✅ 신청 진행 중 (${formatKoreanTime(enrollStart)}부터)`}
+            </span>
+            {cancelDeadline && (
+              <span className="text-sm font-medium">사이트에서 취소는 {formatKoreanTime(cancelDeadline)}까지 가능</span>
+            )}
+          </div>
+        )}
       </header>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -204,6 +252,14 @@ export default function HomePage() {
                   </span>
                 </span>
               </div>
+              {beforeStart ? (
+                <Button
+                  disabled
+                  className="px-5 py-6 rounded-2xl font-black text-sm bg-gray-100 text-gray-400 cursor-not-allowed shadow-none"
+                >
+                  오픈 전
+                </Button>
+              ) : (
               <Button 
                 onClick={() => handleEnrollClick(course)}
                 disabled={course.current_count >= course.max_capacity && course.waiting_count >= 15}
@@ -219,6 +275,7 @@ export default function HomePage() {
                   ? (course.waiting_count >= 15 ? '마감' : '대기 신청') 
                   : '신청'}
               </Button>
+              )}
             </div>
           </div>
         ))}
@@ -231,6 +288,8 @@ export default function HomePage() {
           <li className="flex gap-2"><span>✔️</span><span>반드시 부모님과 상의 후 신청하세요!</span></li>
           <li className="flex gap-2"><span>✔️</span><span>방과후 수업 기간 중 다른 일정(학원, 가족 여행 등)이 있는지 꼭 확인 후 신청하세요!</span></li>
           <li className="flex gap-2"><span>✔️</span><span>기타 방과후학교 신청과 관련한 문의 사항은 엄인우 선생님에게 문의하세요~</span></li>
+          <li className="flex gap-2"><span>✔️</span><span>신청 취소는 {cancelDeadline ? `${formatKoreanTime(cancelDeadline)}까지 ` : '신청 기간 동안 '}위쪽 [내 신청 내역]에서 할 수 있어요.</span></li>
+          <li className="flex gap-2"><span>✔️</span><span>신청 기간 이후에 취소를 원하는 경우 엄인우 선생님에게 구글챗으로 문의하세요.</span></li>
         </ul>
       </div>
 
