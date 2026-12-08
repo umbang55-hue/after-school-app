@@ -203,6 +203,16 @@ export default function AdminPage() {
     saveCsv([header.map(escape).join(','), ...lines], '방과후_강좌별_명단')
   }
 
+  // 관리자 취소: 승인 취소 시 대기 1번이 자동 승인됨
+  const cancelEnrollment = async (en: any) => {
+    const who = en.profiles?.full_name || '이름 없음'
+    if (!confirm(`${who} 학생의 [${en.courses?.title}] 신청을 취소할까요?\n되돌릴 수 없습니다.`)) return
+    const { data, error }: any = await supabase.rpc('cancel_enrollment', { p_enrollment_id: en.id })
+    if (error) alert('취소 중 오류: ' + error.message)
+    else alert(data.message)
+    fetchData()
+  }
+
   if (!isAdmin || loading) {
     return <div className="flex items-center justify-center min-h-screen">데이터를 불러오는 중...</div>
   }
@@ -271,12 +281,13 @@ export default function AdminPage() {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">학생 연락처</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">보호자 연락처</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">상태</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">관리</th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
               {enrollments.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-10 text-center text-gray-500 italic">아직 신청자가 없습니다.</td>
+                  <td colSpan={8} className="px-6 py-10 text-center text-gray-500 italic">아직 신청자가 없습니다.</td>
                 </tr>
               ) : (
                 enrollments.map((en) => (
@@ -306,6 +317,16 @@ export default function AdminPage() {
                       }`}>
                         {statusLabel(en.status)}
                       </span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => cancelEnrollment(en)}
+                        className="text-red-600 border-red-200 hover:bg-red-50"
+                      >
+                        취소
+                      </Button>
                     </td>
                   </tr>
                 ))
